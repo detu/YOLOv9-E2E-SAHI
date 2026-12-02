@@ -145,6 +145,53 @@ white for readability.
 | `--box` | metadata / detected | Box format of the output: `xyxy` or `cxcywh` |
 | `--in`, `--out` | | Input / output tensor names |
 
+## Merging and overlap
+
+YOLOv9-E2E is NMS-free: inside one slice, the one-to-one head gives one box per object and nothing is suppressed.
+Merging only concerns **different slices** that see the same object, which is what SAHI's slicing causes. How much
+of that happens is set by `--overlap`, and what is done about it by `--merge`.
+
+### `--overlap` – how far neighbouring slices overlap
+
+Slices start every `slice × (1 − overlap)` pixels. With the default 640 px slices and `--overlap 0.2`, a new slice
+starts every 512 px, so neighbouring slices share a 128 px band:
+
+- An object up to about 128 px wide (or high) that lies on a slice border is still seen **whole** by one of the
+  slices, so it is detected well; the neighbouring slice usually sees it too, or a cut-off part of it.
+- Larger overlap (e.g. `0.3`) means more slices (slower) but whole views of larger objects at the borders;
+  `--overlap 0` gives the fewest slices, but an object on a border is only ever seen cut in two.
+- The last slice of each row and column is moved back so it ends exactly at the image border. It therefore overlaps
+  the slice before it **even with `--overlap 0`**, unless the image size is a multiple of the slice size.
+- `--full` adds the whole image as one more region; it overlaps every slice.
+
+### `--merge` – what happens to boxes from different slices
+
+| `--merge` | What it does | Use it when |
+|---|---|---|
+| `nmm` (default) | Boxes of the same class that overlap more than `--match-thresh` are **merged into one box** (their union), keeping the best score. Two halves of an object cut by a slice border become one box again. | Normal use, with any overlap. |
+| `nms` | Of boxes of the same class that overlap more than `--match-thresh`, only the **best one is kept**; the others are dropped. | You prefer one model box as it is over a union of boxes. |
+| `none` | Nothing is merged or dropped: every slice's detections are output as they are. | `--overlap 0`, checking the raw model output, or doing your own merging from the CSV. |
+
+`--match` sets how overlap between two boxes is measured for `nmm` and `nms`:
+
+- `ios` (default) – intersection over the **smaller** box. A fragment from a cut-off object lies almost entirely
+  inside the full box from the next slice, so it scores close to 1 and is merged, even though the two boxes differ
+  much in size.
+- `iou` – intersection over union, as in ordinary NMS. A small fragment scores low against a large box, so fragments
+  are often kept as extra boxes.
+
+`--match-thresh` (default `0.5`) is the overlap above which two boxes count as the same object. Lower it if one
+object still gives two boxes; raise it if separate objects that touch get merged into one.
+
+### Suggested combinations
+
+| Goal | Options |
+|---|---|
+| Best result on large images (default) | `--overlap 0.2 --merge nmm --match ios` |
+| Large objects too | add `--full` |
+| No suppression or merging anywhere | `--overlap 0 --merge none` (some duplicates remain where the last row/column overlaps, and with `--full`) |
+| Fastest | `--overlap 0` with the default `--merge nmm` (fewest slices, border fragments still joined) |
+
 ## Troubleshooting
 
 - **`nvcc not found`** – install the CUDA toolkit or pass `-DYOLOV9_NVCC=/usr/local/cuda/bin/nvcc`; or build the
