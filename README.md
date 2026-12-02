@@ -25,7 +25,8 @@ You only need the model's **.onnx** file. On first use it is converted to MNN's 
    object).
 5. **Merging across slices** – as in the SAHI library: greedy non-maximum *merging* (NMM) with the IOS metric
    (intersection over the smaller box), so an object cut by a slice edge becomes one box again. `--merge nms` and
-   `--match iou` give plain NMS instead.
+   `--match iou` give plain NMS instead. `--merge none` skips this step, so nothing is suppressed or merged anywhere:
+   every slice's detections are kept as they are (duplicates along slice borders unless `--overlap 0`).
 
 Preprocessing, decoding and un-letterboxing are parallelised with OpenMP; the next image is decoded and the previous
 result is drawn and saved in the background.
@@ -136,7 +137,7 @@ white for readability.
 | `--full` | | Also detect on the whole image |
 | `--conf` | `0.25` | Confidence threshold (kept if score > conf) |
 | `--max-det` | `300` | Detections kept per region (top-K over anchor × class scores; no NMS) |
-| `--merge` | `nmm` | Cross-slice merging: `nmm` (merge boxes) or `nms` (keep the best) |
+| `--merge` | `nmm` | Cross-slice merging: `nmm` (merge boxes), `nms` (keep the best) or `none` (no merging) |
 | `--match` | `ios` | Overlap metric for merging: `ios` or `iou` |
 | `--match-thresh` | `0.5` | Overlap above which boxes are merged |
 | `--preprocess` | metadata / `yolo` | `yolo` (RGB, 0–1, OpenCV-style bilinear resize) or `rtmdet` (BGR, mmdet mean/std) |

@@ -65,7 +65,7 @@ struct Options {
     float overlap = 0.20f;
     float conf = 0.25f;
     int max_det = 300;                // detections kept per region (top-K, LibreYOLO default)
-    std::string merge = "nmm";        // final cross-slice merge: nmm (greedy merging) or nms
+    std::string merge = "nmm";        // final cross-slice merge: nmm (greedy merging), nms or none
     std::string match = "ios";        // overlap metric for the final merge: ios or iou
     float match_thresh = 0.5f;
 };
@@ -113,7 +113,8 @@ static void print_usage(const char* prog) {
         << "      --max-det <n>      detections kept per region: top-K over all anchor x class scores\n"
         << "                         (default: 300; the one-to-one head needs no NMS)\n"
         << "      --merge <m>        merging across slices: nmm = merge overlapping boxes into one (default),\n"
-        << "                         nms = keep only the best box\n"
+        << "                         nms = keep only the best box, none = no merging (every slice's boxes\n"
+        << "                         as they are; duplicates along slice borders unless --overlap 0)\n"
         << "      --match <m>        overlap metric for the merge: ios = intersection over the smaller box\n"
         << "                         (default; joins objects cut by a slice edge), iou = intersection over union\n"
         << "      --match-thresh <t> overlap above which boxes are merged (default: 0.5)\n"
@@ -187,7 +188,7 @@ static bool parse_args(int argc, char** argv, Options& opt) {
         !one_of(opt.preprocess, {"auto", "rtmdet", "yolo"}, "--preprocess") ||
         !one_of(opt.pad, {"auto", "center", "topleft"}, "--pad") ||
         !one_of(opt.box, {"auto", "xyxy", "cxcywh"}, "--box") ||
-        !one_of(opt.merge, {"nmm", "nms"}, "--merge") || !one_of(opt.match, {"ios", "iou"}, "--match"))
+        !one_of(opt.merge, {"nmm", "nms", "none"}, "--merge") || !one_of(opt.match, {"ios", "iou"}, "--match"))
         return false;
     if (opt.batch < 1) { std::cerr << "--batch must be at least 1\n"; return false; }
     if (opt.max_det < 1) { std::cerr << "--max-det must be at least 1\n"; return false; }
@@ -674,9 +675,10 @@ int main(int argc, char** argv) {
               << opt.precision << " | preprocessing " << prep << " (" << prep_source << "), pad " << pad << " ("
               << pad_source << ")\n"
               << "Slices: " << slice_size << "x" << slice_size << ", overlap " << opt.overlap
-              << " | NMS-free, top " << opt.max_det << " per region, conf > " << opt.conf
-              << (opt.full ? " + full image" : "") << " | merge " << opt.merge << "/" << opt.match << " > "
-              << opt.match_thresh << " | " << images.size() << " image(s)";
+              << (opt.full ? " + full image" : "") << " | NMS-free, top " << opt.max_det
+              << " per region, conf > " << opt.conf << " | merge " << opt.merge;
+    if (opt.merge != "none") std::cout << "/" << opt.match << " > " << opt.match_thresh;
+    std::cout << " | " << images.size() << " image(s)";
     if (!names_source.empty()) std::cout << " | " << class_names.size() << " class names from " << names_source;
     std::cout << " | init " << static_cast<int>(init_ms) << " ms\n";
 
@@ -717,7 +719,8 @@ int main(int argc, char** argv) {
         std::vector<Detection> all;
         for (auto& v : per_region) all.insert(all.end(), v.begin(), v.end());
         // Merge duplicates and fragments across slice borders
-        std::vector<Detection> merged = merge_detections(all, opt);
+        // (--merge none: keep every slice's detections as they are)
+        std::vector<Detection> merged = opt.merge == "none" ? all : merge_detections(all, opt);
         const double infer_ms = std::chrono::duration<double, std::milli>(clock::now() - ti).count();
 
         if (!class_names.empty()) {
